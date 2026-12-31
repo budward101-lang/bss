@@ -1,5 +1,7 @@
 -- Sticker Grabber: G = auto grab on/off, color-changing tokens + sticker images from the game's modules
-if getgenv().GrabStop then getgenv().GrabStop() end
+if not game:IsLoaded() then game.Loaded:Wait() end
+local env = (getgenv and getgenv()) or _G
+if env.GrabStop then pcall(env.GrabStop) end
 
 local Players = game:GetService("Players")
 local WS = game:GetService("Workspace")
@@ -16,6 +18,43 @@ local function notify(text)
         StarterGui:SetCore("SendNotification", {Title = "Sticker Grabber", Text = text, Duration = 4})
     end)
 end
+
+-- panel is built first, so you can see the script started
+local gui = Instance.new("ScreenGui")
+gui.Name = "StickerGrabber"
+gui.ResetOnSpawn = false
+local placed = pcall(function()
+    gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+end)
+if not placed or not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
+
+local function make(class, y, height, text)
+    local o = Instance.new(class)
+    o.Size = UDim2.fromOffset(220, height)
+    o.Position = UDim2.fromOffset(20, y)
+    o.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+    o.BorderSizePixel = 0
+    o.TextColor3 = Color3.fromRGB(240, 240, 240)
+    o.Font = Enum.Font.GothamMedium
+    o.TextSize = 13
+    o.TextWrapped = true
+    o.Text = text
+    o.Parent = gui
+    return o
+end
+
+make("TextLabel", 120, 30, "Sticker Grabber LOADED")
+local button = make("TextButton", 152, 36, "Grab: OFF (click or press G)")
+local status = make("TextLabel", 190, 60, "waiting")
+
+local function toggle()
+    on = not on
+    tries = setmetatable({}, {__mode = "k"})
+    button.Text = on and "Grab: ON" or "Grab: OFF (click or press G)"
+    button.BackgroundColor3 = on and Color3.fromRGB(38, 92, 58) or Color3.fromRGB(30, 30, 36)
+    notify(on and "ON" or "OFF")
+end
+button.MouseButton1Click:Connect(toggle)
 
 local function root()
     local c = LP.Character
@@ -100,20 +139,17 @@ local function record(p)
 end
 
 local conn = UIS.InputBegan:Connect(function(input, typing)
-    if typing or input.KeyCode ~= Enum.KeyCode.G then return end
-    on = not on
-    tries = setmetatable({}, {__mode = "k"})
-    notify(on and "ON" or "OFF")
+    if not typing and input.KeyCode == Enum.KeyCode.G then toggle() end
 end)
 
-getgenv().GrabStop = function()
+env.GrabStop = function()
     alive = false
     conn:Disconnect()
+    gui:Destroy()
 end
 
 task.spawn(function()
-    while alive do
-        task.wait(0.1)
+    local function step()
         local r = root()
         local folder = WS:FindFirstChild("Collectibles")
         if on and r and folder then
@@ -138,12 +174,25 @@ task.spawn(function()
                     end
                 end
             end
+            local found = 0
+            for p in pairs(rainbow) do if p.Parent then found = found + 1 end end
+            status.Text = ("RGB tokens: %d | sticker images: %d"):format(found, total)
             if best then
                 tries[best] = (tries[best] or 0) + 1
                 r.CFrame = CFrame.new(best.Position + Vector3.new(0, 2, 0))
                 r.AssemblyLinearVelocity = Vector3.zero
                 task.wait(0.2)
             end
+        end
+    end
+
+    while alive do
+        task.wait(0.1)
+        local ok, err = pcall(step)
+        if not ok then
+            status.Text = "ERROR: " .. tostring(err)
+            warn("[Grabber] " .. tostring(err))
+            task.wait(1)
         end
     end
 end)
