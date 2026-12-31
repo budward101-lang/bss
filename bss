@@ -112,15 +112,89 @@ task.spawn(function()
     print("[Grabber] image IDs found in sticker modules:", total)
 end)
 
-local function isSticker(part)
+-- images of ordinary drops (eggs, treats, wax and so on), which get skipped
+local ordinary = {
+    ["1472135114"]=true, -- honey
+    ["106257173347427"]=true, ["11715984593"]=true, ["11715985633"]=true, ["11715986643"]=true,
+    ["11715987736"]=true, ["11715988800"]=true, ["11782092199"]=true, ["11782094454"]=true,
+    ["11782096305"]=true, ["11782097887"]=true, ["131089799487446"]=true, ["13369738621"]=true,
+    ["1442700001"]=true, ["1471846464"]=true, ["1471848094"]=true, ["1471849394"]=true,
+    ["1471850677"]=true, ["1471882621"]=true, ["1952682401"]=true, ["1952740625"]=true,
+    ["1952796032"]=true, ["1987253833"]=true, ["1987255318"]=true, ["1987257040"]=true,
+    ["2007771339"]=true, ["2028453802"]=true, ["2028603146"]=true, ["2060626811"]=true,
+    ["2306224708"]=true, ["2314214749"]=true, ["2319943273"]=true, ["2495935291"]=true,
+    ["2495936060"]=true, ["2504978518"]=true, ["2529092020"]=true, ["2542899798"]=true,
+    ["2545746569"]=true, ["2584584968"]=true, ["2659216738"]=true, ["2676671613"]=true,
+    ["2676715441"]=true, ["2863122826"]=true, ["2863468407"]=true, ["3012679515"]=true,
+    ["3027672238"]=true, ["3030569073"]=true, ["3036899811"]=true, ["3080740120"]=true,
+    ["4483236276"]=true, ["4483267595"]=true, ["4520736128"]=true, ["4520739302"]=true,
+    ["4528640710"]=true, ["4935580111"]=true, ["5144657109"]=true, ["6087969886"]=true,
+    ["6134473023"]=true, ["8054996680"]=true, ["8055428094"]=true, ["8058046728"]=true,
+    ["8058047989"]=true, ["8058049243"]=true, ["8058051899"]=true, ["8277778300"]=true,
+    ["8277780065"]=true, ["8277781666"]=true, ["8277783113"]=true, ["8310376128"]=true,
+}
+
+-- reads the token's picture from either property
+local function imageOf(d)
+    for _, prop in ipairs({"Texture", "ColorMap"}) do
+        local ok, value = pcall(function() return d[prop] end)
+        local id = ok and tostring(value):match("%d%d%d%d%d%d+")
+        if id then return id end
+    end
+end
+
+local function imagesOf(part)
+    local list = {}
     for _, d in ipairs(part:GetDescendants()) do
-        if d:IsA("Decal") then
-            local id = assetId(d.Texture)
-            if id and known[id] then return true end
+        if d.Name == "FrontDecal" or d.Name == "BackDecal" or d:IsA("Decal") then
+            local id = imageOf(d)
+            if id then table.insert(list, id) end
         end
+    end
+    return list
+end
+
+local function isSticker(part)
+    for _, id in ipairs(imagesOf(part)) do
+        if known[id] and not ordinary[id] then return true end
     end
     return false
 end
+
+-- not on the ordinary list, so it could be a sticker
+local function isUnknown(part)
+    local list = imagesOf(part)
+    for _, id in ipairs(list) do
+        if ordinary[id] then return false end
+    end
+    return #list > 0
+end
+
+-- Test button: teleport to the nearest honey token
+local test = make("TextButton", 254, 36, "Test: go to honey token")
+test.MouseButton1Click:Connect(function()
+    local r = root()
+    local folder = WS:FindFirstChild("Collectibles")
+    if not r or not folder then
+        test.Text = "Test failed: no character or tokens"
+        return
+    end
+    local best, bestDist
+    for _, p in ipairs(folder:GetChildren()) do
+        if p:IsA("BasePart") and p.Transparency < 1
+            and table.find(imagesOf(p), "1472135114") then
+            local d = (p.Position - r.Position).Magnitude
+            if not bestDist or d < bestDist then best, bestDist = p, d end
+        end
+    end
+    if not best then
+        test.Text = "No honey token found. Tap to retry"
+        return
+    end
+    r.CFrame = CFrame.new(best.Position + Vector3.new(0, 2, 0))
+    r.AssemblyLinearVelocity = Vector3.zero
+    test.Text = ("Went to honey token (%d studs)"):format(bestDist)
+end)
 
 -- note each different kind of token in sticker_log.txt
 local logged, lines = {}, {}
@@ -130,7 +204,7 @@ local function record(p)
     for k, v in pairs(p:GetAttributes()) do table.insert(line, k .. "=" .. tostring(v)) end
     for _, d in ipairs(p:GetDescendants()) do
         table.insert(line, d.ClassName .. ":" .. d.Name)
-        if d:IsA("Decal") then table.insert(line, d.Texture) end
+        if d.Name:find("Decal") then table.insert(line, tostring(imageOf(d))) end
     end
     local text = table.concat(line, " | ")
     if logged[text] then return end
@@ -169,9 +243,12 @@ task.spawn(function()
                         print("[Grabber] rainbow token:", p:GetFullName())
                     end
                     record(p)
-                    if (rainbow[p] or isSticker(p)) and p.Transparency < 1 and (tries[p] or 0) < 5 then
+                    local rank = (rainbow[p] or isSticker(p)) and 1 or (isUnknown(p) and 2)
+                    if rank and p.Transparency < 1 and (tries[p] or 0) < 5 then
                         local d = (p.Position - r.Position).Magnitude
-                        if not bestDist or d < bestDist then best, bestDist = p, d end
+                        -- sure matches first, then nearest
+                        local score = rank * 10000 + d
+                        if not bestDist or score < bestDist then best, bestDist = p, score end
                     end
                 end
             end
@@ -182,6 +259,12 @@ task.spawn(function()
                 tries[best] = (tries[best] or 0) + 1
                 r.CFrame = CFrame.new(best.Position + Vector3.new(0, 2, 0))
                 r.AssemblyLinearVelocity = Vector3.zero
+                if firetouchinterest then
+                    pcall(function()
+                        firetouchinterest(r, best, 0)
+                        firetouchinterest(r, best, 1)
+                    end)
+                end
                 task.wait(0.2)
             end
         end
