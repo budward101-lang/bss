@@ -1,4 +1,7 @@
 -- Sticker Grabber: G = auto grab on/off, color-changing tokens + sticker images from the game's modules
+pcall(function()
+    game:GetService("StarterGui"):SetCore("SendNotification", {Title = "Sticker Grabber", Text = "Starting...", Duration = 5})
+end)
 if not game:IsLoaded() then game.Loaded:Wait() end
 local env = (getgenv and getgenv()) or _G
 if env.GrabStop then pcall(env.GrabStop) end
@@ -23,10 +26,8 @@ end
 local gui = Instance.new("ScreenGui")
 gui.Name = "StickerGrabber"
 gui.ResetOnSpawn = false
-local placed = pcall(function()
-    gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
-end)
-if not placed or not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
+gui.DisplayOrder = 999
+gui.Parent = LP:WaitForChild("PlayerGui")
 
 local function make(class, y, height, text)
     local o = Instance.new(class)
